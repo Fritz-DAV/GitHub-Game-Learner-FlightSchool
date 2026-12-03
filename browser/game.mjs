@@ -141,6 +141,8 @@ function showSummary(flight) {
   const summary = flight.summary();
   state.summaryShown = true;
   summaryPanel.hidden = false;
+  $("#summary-title").textContent = flight.crashed ? "Flight ended — crash"
+    : flight.disabled ? "Flight ended — aircraft disabled" : "Flight complete";
   $("#summary-route").textContent = `${flight.aircraft.name} · ${flight.departure.name} → ${flight.destination.name}`;
   for (const key of ["takeoff", "flight", "landing", "overall"]) $(`#score-${key}`).textContent = summary.scores[key];
   $("#stat-time").textContent = formatDuration(summary.time);
@@ -928,7 +930,7 @@ function formatTelemetry(flight) {
   $("#flight-message").textContent = flight.message;
   const warning = state.paused ? "PAUSED — press P or Resume to continue"
     : flight.completed ? "FLIGHT COMPLETE"
-      : flight.crashed ? "FLIGHT ENDED — press R to retry"
+      : flight.crashed || flight.disabled ? "FLIGHT ENDED — press R to retry"
         : flight.stalled ? "STALL — lower the nose"
           : flight.airspeed > flight.aircraft.maxSpeed * 0.9 ? "OVERSPEED — reduce throttle" : "";
   const speedTag = state.timeScale > 1 ? ` · ▶▶ ${state.timeScale}x` : "";
@@ -973,7 +975,7 @@ function frame(now) {
       state.trail.push([flight.x, flight.y]);
       if (state.trail.length > 500) state.trail.shift();
     }
-    if (flight.completed && !state.summaryShown) showSummary(flight);
+    if ((flight.completed || flight.crashed || flight.disabled) && !state.summaryShown) showSummary(flight);
     drawScene(flight);
     drawMap(flight);
     formatTelemetry(flight);

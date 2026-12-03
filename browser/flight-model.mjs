@@ -129,7 +129,7 @@ export class Flight {
     this.time = 0;
     this.onGround = true;
     this.hasFlown = false;
-    this.crashed = this.completed = this.stalled = false;
+    this.crashed = this.completed = this.stalled = this.disabled = false;
     this.damageKinds = [];
     this.damageSeverity = {};
     this.damageLog = [];
@@ -139,7 +139,7 @@ export class Flight {
     this.assessAtRest = false;
     this.track = [[this.x, this.y, 0, 0]];
     this.nextSample = 1;
-    this.distance = this.airDistance = 0;
+    this.distance = this.airDistance = this.airborneTime = 0;
     this.stallTime = this.overspeedTime = this.maxBank = this.takeoffOffset = 0;
     this.takeoffStats = this.landingStats = null;
     this.message = "Ready: add throttle, build speed, then gently raise the nose.";
@@ -359,6 +359,7 @@ export class Flight {
         this.completed = true;
         this.message = this.damageMessage("Arrived, but the aircraft is damaged");
       } else if (this.unflyable) {
+        this.disabled = true;
         this.message = this.damageMessage("Aircraft disabled, it cannot take off again. Press R to try again");
       } else {
         this.message = this.damageMessage("Stopped with damage, take-off is still possible");
@@ -370,6 +371,7 @@ export class Flight {
     const travelled = this.groundSpeed * dt;
     this.distance += travelled;
     if (wasAirborne) {
+      this.airborneTime += dt;
       this.airDistance += travelled;
       if (this.stalled) this.stallTime += dt;
       if (this.airspeed > this.aircraft.maxSpeed * 0.9) this.overspeedTime += dt;
@@ -514,9 +516,8 @@ export function flightSummary(flight) {
 
   const scores = { takeoff: score(takeoff), flight: score(flying), landing: score(landing) };
   scores.overall = score((scores.takeoff + scores.flight + scores.landing) / 3);
-  const liftoff = stats ? stats.time : flight.time;
   return {
-    scores, time: flight.time, airborneTime: Math.max(0, flight.time - liftoff),
+    scores, time: flight.time, airborneTime: flight.airborneTime,
     distance: flight.distance, plannedDistance: planned, track, planned: [start, end],
     damageSeverity: { ...flight.damageSeverity }, side: flight.veer, damageLog: flight.damageLog.map((entry) => ({ ...entry })),
   };

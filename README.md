@@ -50,7 +50,7 @@ a working learning game:
 | `flight_model.py`: three aircraft presets and three airport/runway presets | Keep aircraft and airport details in one easy-to-read place | You can choose every requested plane and fly any of the six routes between different airports; changing a preset changes that plane or runway |
 | Lift, drag, thrust, gravity, density, stalls, wind and gust calculations | Make flight respond to airflow rather than moving the plane like a car | Power, nose angle, banking and weather affect how the plane moves; each aircraft's mass, wing area and thrust affect its performance |
 | Short calculation steps, ground contact and wheel brakes | Keep movement stable and support takeoff and landing | Planes start on a runway, can accelerate, fly, touch down and brake |
-| Landing checks, stall/overspeed warnings and restart | Give the flight a goal and useful feedback | Gentle, aligned destination landings succeed; hard/off-runway landings and excessive speed end the attempt, and you can retry |
+| Landing checks, stall/overspeed warnings and restart | Give the flight a goal and useful feedback | Gentle, aligned destination landings succeed; hard or off-runway landings can damage the aircraft, and catastrophic impacts or excessive speed end the attempt |
 | `flight_school.py`: a Tkinter window and aircraft/route/weather selection | Make the Python model playable without third-party game packages | Run one command, pick a flight and choose calm, light or breezy weather |
 | `browser/`: a standalone HTML canvas version with a JavaScript port of the flight model | Play in a browser without installing packages or changing the desktop game | Start a local web server and use keyboard, mouse or touch controls |
 | Runway drawing, cockpit frame/instruments and an external plane drawing | Provide both requested viewpoints and visual landing cues | See ahead from inside the plane or watch it from behind; both views control the same aircraft |
@@ -138,8 +138,9 @@ Three green gear lights mean fully down, amber means moving, and dark means up.
 
 ### Flight summary and damage
 
-After a completed landing, a summary screen rates the take-off, flight and landing out of 100 (plus an
-overall score), and shows time taken, distance flown, your flight path against the planned route on a map,
+After a completed landing, a crash, or a stop with the aircraft disabled away from the destination, a
+summary screen rates the take-off, flight and landing out of 100 (plus an overall score), and shows
+total and airborne time, distance flown, your flight path against the planned route on a map,
 and an altitude chart. In the desktop app press **Enter** to hide or show it; **R** flies again.
 Hard landings are visible on the aircraft: burst tyres show flattened dark-red wheels, and broken-off
 landing gear leaves sheared stubs with the wheels lying on the ground.
@@ -168,8 +169,9 @@ landing gear leaves sheared stubs with the wheels lying on the ground.
    Cessna or **140–160 knots** in a jet. Keep descent below **590 ft/min** at
    touchdown, bank within **12°**, nose between **−5° and +15°**, and heading within
    **15°** of the runway in either direction. A gentle touchdown on the destination
-   runway completes the flight. Hard, fast or off-runway landings end the attempt.
-   Landing a jet with gear up or still moving also ends the attempt.
+   runway completes the flight. Hard, fast, off-runway or gear-up landings can damage the aircraft;
+   some damage prevents another takeoff. Damaged arrivals at the destination complete when stopped,
+   while catastrophic impacts crash the aircraft.
 
 Routes use roughly real distances, so flights are not instant. Restart and try
 again whenever you like. There is no autopilot; balancing power, pitch and bank

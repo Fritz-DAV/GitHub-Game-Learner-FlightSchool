@@ -66,6 +66,24 @@ test("a gentle destination runway touchdown completes the flight", () => {
   assert.equal(flight.crashed, false);
 });
 
+test("destination secondary runways accept landings in either direction", () => {
+  for (const airport of AIRPORTS) {
+    for (const runway of airport.extraRunways ?? []) {
+      for (const reverse of [0, 180]) {
+        const f = new Flight(AIRCRAFT[0], AIRPORTS[0], airport, 0);
+        [f.x, f.y] = airportPosition(runway);
+        f.heading = (runway.runwayHeading + reverse) % 360;
+        const heading = f.heading * Math.PI / 180;
+        [f.z, f.vz, f.vx, f.vy] = [0.01, -1, 30 * Math.sin(heading), 30 * Math.cos(heading)];
+        f.onGround = false;
+        f.update(0.02);
+        assert.equal(f.completed, true, `${airport.code} ${reverse}: ${f.message}`);
+        assert.equal(f.crashed, false);
+      }
+    }
+  }
+});
+
 test("angular inertia, control animation state and engine spool differ by aircraft", () => {
   const responses = AIRCRAFT.map((aircraft) => {
     const f = new Flight(aircraft, AIRPORTS[0], AIRPORTS[1], 0);
@@ -165,6 +183,19 @@ function landing() {
   return f;
 }
 
+test("completed and crashed flights keep their final summary", () => {
+  for (const outcome of ["completed", "crashed"]) {
+    const f = landing();
+    if (outcome === "crashed") f.vz = -9;
+    f.update(0.02);
+    assert.equal(f[outcome], true);
+    const summary = f.summary();
+    f.update(0.25, 1, 1, 1, true);
+    assert.deepEqual(f.summary(), summary);
+    assert.deepEqual(summary.track.at(-1), [f.x, f.y, f.z, f.time]);
+  }
+});
+
 test("hard landings cause specific damage instead of ending the flight", () => {
   const cases = [["vz", -4, ["tyres"]], ["vz", -6, ["gear", "tyres"]], ["bank", 30, ["wing"]],
     ["vx", 60, ["tyres"]], ["pitch", 20, ["tail"]], ["pitch", -8, ["nose_gear"]],
@@ -212,9 +243,54 @@ test("damaged aircraft slow down, cannot fly again and arrive only once stopped"
   tyres.vz = -4;
   tyres.update(0.02);
   assert.equal(tyres.completed, false);
+  const airborneAtTouchdown = tyres.summary().airborneTime;
+  assert.ok(airborneAtTouchdown > 0);
   for (let i = 0; i < 1800; i += 1) tyres.update(1 / 30, 0, 0, 0, true);
   assert.equal(tyres.completed, true);
+  assert.equal(tyres.disabled, false);
+  assert.equal(tyres.summary().airborneTime, airborneAtTouchdown);
   assert.match(tyres.message, /Tyres burst/);
+});
+
+test("airborne time excludes ground roll and counts multiple flights", () => {
+  const f = new Flight(AIRCRAFT[0], AIRPORTS[0], AIRPORTS[1], 0);
+  for (let i = 0; i < 4; i += 1) f.update(0.25);
+  assert.equal(f.summary().airborneTime, 0);
+  [f.onGround, f.z, f.vx] = [false, 1000, 30];
+  for (let i = 0; i < 4; i += 1) f.update(0.25);
+  const airborne = f.summary().airborneTime;
+  assert.ok(Math.abs(airborne - 1) < 1e-9);
+  [f.onGround, f.z, f.vx, f.vy, f.vz] = [true, 0, 0, 0, 0];
+  for (let i = 0; i < 4; i += 1) f.update(0.25);
+  assert.ok(Math.abs(f.summary().airborneTime - airborne) < 1e-9);
+  [f.onGround, f.z, f.vx] = [false, 1000, 30];
+  for (let i = 0; i < 4; i += 1) f.update(0.25);
+  assert.ok(Math.abs(f.summary().airborneTime - 2) < 1e-9);
+});
+
+test("disabled off-runway aircraft is reported after it stops", () => {
+  const f = landing();
+  f.x = f.y = 1e6;
+  f.update(0.02);
+  assert.equal(f.unflyable, true);
+  assert.equal(f.disabled, false);
+  for (let i = 0; i < 1800 && !f.disabled; i += 1) f.update(1 / 30, 0, 0, 0, true);
+  assert.equal(f.disabled, true);
+  assert.equal(f.crashed, false);
+  assert.equal(f.completed, false);
+  assert.match(f.message, /Aircraft disabled/);
+  const before = f.time;
+  f.update(0.1);
+  assert.ok(f.time > before);
+});
+
+test("unflyable destination arrival completes instead of being disabled", () => {
+  const f = landing();
+  f.vz = -6;
+  f.update(0.02);
+  for (let i = 0; i < 1800 && !f.completed; i += 1) f.update(1 / 30, 0, 0, 0, true);
+  assert.equal(f.completed, true);
+  assert.equal(f.disabled, false);
 });
 
 test("tail strike on over-rotation is reported", () => {

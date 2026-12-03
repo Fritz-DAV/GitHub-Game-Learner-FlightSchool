@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AIRCRAFT, AIRPORTS } from "../browser/flight-model.mjs";
+import { AIRCRAFT, AIRPORTS, Flight } from "../browser/flight-model.mjs";
+import { formatDistance, formatDuration } from "../browser/summary.mjs";
 import { aircraftSurfaces } from "../browser/aircraft-visuals.mjs";
 
 test("distinct aircraft have representative spans, ground-level wheels and retracting jet gear", () => {
@@ -99,8 +100,16 @@ test("browser UI renders every aircraft and route in both views without off-scre
     setLineDash() {},
     createLinearGradient() { return { addColorStop() {} }; },
   };
+  const summaryTexts = [];
+  const summaryContext = {
+    setTransform() {}, clearRect() {}, fillRect() {}, beginPath() {}, closePath() {},
+    moveTo() {}, lineTo() {}, fill() {}, stroke() {}, arc() {}, save() {}, restore() {},
+    setLineDash() {}, translate() {}, scale() {}, strokeRect() {},
+    fillText(text) { summaryTexts.push(text); },
+  };
   class Element {
-    constructor() {
+    constructor(selector) {
+      this.selector = selector;
       this.value = "";
       this.options = [];
       this.events = {};
@@ -113,13 +122,13 @@ test("browser UI renders every aircraft and route in both views without off-scre
     }
     set selectedIndex(index) { this.value = this.options[index].value; }
     addEventListener(name, callback) { this.events[name] = callback; }
-    getContext() { return context; }
+    getContext() { return this.selector.startsWith("#summary-") ? summaryContext : context; }
     getBoundingClientRect() { return { left: 0, top: 0, width: 1100, height: 760 }; }
     focus() {}
   }
   const elements = new Map();
   const get = (selector) => {
-    if (!elements.has(selector)) elements.set(selector, new Element());
+    if (!elements.has(selector)) elements.set(selector, new Element(selector));
     return elements.get(selector);
   };
   const windowEvents = {};
@@ -284,6 +293,56 @@ test("browser UI renders every aircraft and route in both views without off-scre
       labels.push(get("#speed-button").textContent);
     }
     assert.deepEqual(labels, ["Speed: 2x", "Speed: 4x", "Speed: 8x", "Speed: 1x"]);
+
+    const originalUpdate = Flight.prototype.update;
+    try {
+      for (const cause of ["impact", "overspeed", "landing", "disabled"]) {
+        startFlight(AIRCRAFT[0]);
+        let endedFlight;
+        Flight.prototype.update = function (...args) {
+          endedFlight = this;
+          if (cause === "landing") {
+            this.completed = true;
+          } else if (cause === "impact") {
+            this.vz = -10;
+            this.touchdown();
+          } else if (cause === "disabled") {
+            [this.x, this.y, this.z, this.vx, this.vz, this.onGround] = [1e6, 1e6, 0.01, 30, -1, false];
+            originalUpdate.call(this, 0.02);
+            for (let i = 0; i < 1800 && !this.disabled; i += 1) {
+              originalUpdate.call(this, 1 / 30, 0, 0, 0, true);
+            }
+          } else {
+            this.vx = this.aircraft.maxSpeed * 2;
+            originalUpdate.apply(this, args);
+          }
+        };
+        summaryTexts.length = 0;
+        frame(performance.now() + 50);
+        assert.equal(endedFlight.crashed, cause === "impact" || cause === "overspeed", cause);
+        assert.equal(endedFlight.disabled, cause === "disabled", cause);
+        assert.equal(get("#summary").hidden, false, cause);
+        assert.equal(get("#summary-title").textContent, cause === "landing" ? "Flight complete"
+          : cause === "disabled" ? "Flight ended — aircraft disabled" : "Flight ended — crash");
+        const summary = endedFlight.summary();
+        for (const score of ["takeoff", "flight", "landing", "overall"]) {
+          assert.equal(get(`#score-${score}`).textContent, summary.scores[score]);
+        }
+        assert.equal(get("#stat-time").textContent, formatDuration(summary.time));
+        assert.equal(get("#stat-airborne").textContent, formatDuration(summary.airborneTime));
+        assert.equal(get("#stat-distance").textContent, formatDistance(summary.distance));
+        assert.equal(get("#stat-planned").textContent, formatDistance(summary.plannedDistance));
+        assert.ok(summaryTexts.includes(AIRPORTS[0].code) && summaryTexts.includes(AIRPORTS[1].code));
+        assert.ok(summaryTexts.some((text) => text.endsWith(" ft")));
+        assert.ok(get("#condition-list").innerHTML.includes("100"));
+        assert.ok(get("#damage-log").innerHTML);
+        get("#summary-close").events.click();
+        frame(performance.now() + 100);
+        assert.equal(get("#summary").hidden, true);
+      }
+    } finally {
+      Flight.prototype.update = originalUpdate;
+    }
 
     startFlight(AIRCRAFT[0]);
     windowEvents.blur();

@@ -435,7 +435,7 @@ class FlightSchool:
             self._cockpit()
         self._hud()
         self._map()
-        if f.completed and self.summary_visible:
+        if (f.completed or f.crashed or f.disabled) and self.summary_visible:
             self.summary = self.summary or f.summary()
             draw_summary(c, self.width, self.height, f, self.summary)
 
@@ -537,7 +537,8 @@ class FlightSchool:
         else:
             c.create_text(18, 103, anchor="w", fill="#fff3aa", text=f.message, font=("", 10))
         warning = ("PAUSED — P to continue" if self.paused else
-                   "FLIGHT COMPLETE" if f.completed else "FLIGHT ENDED — R to retry" if f.crashed else
+                   "FLIGHT COMPLETE" if f.completed else
+                   "FLIGHT ENDED — R to retry" if f.crashed or f.disabled else
                    "STALL — lower the nose" if f.stalled else
                    "OVERSPEED — reduce throttle" if f.airspeed > f.aircraft.max_speed * 0.9 else "")
         if warning:

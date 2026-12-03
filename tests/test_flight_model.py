@@ -1,3 +1,4 @@
+import math
 import unittest
 
 from flight_model import AIRCRAFT, AIRPORTS, Flight, clamp_look, next_time_scale
@@ -88,6 +89,22 @@ class FlightTests(unittest.TestCase):
         self.assertFalse(flight.completed)
         self.assertFalse(flight.crashed)
 
+    def test_destination_secondary_runways_accept_both_landing_directions(self):
+        for airport in AIRPORTS:
+            for runway in airport.extra_runways:
+                for reverse in (0, 180):
+                    with self.subTest(airport=airport.code, runway=runway.name, reverse=reverse):
+                        flight = Flight(destination=airport, wind_speed=0)
+                        flight.x, flight.y = runway.position
+                        flight.heading = (runway.runway_heading + reverse) % 360
+                        heading = math.radians(flight.heading)
+                        flight.z, flight.vz = 0.01, -1
+                        flight.vx, flight.vy = 30 * math.sin(heading), 30 * math.cos(heading)
+                        flight.on_ground = False
+                        flight.update(0.02)
+                        self.assertTrue(flight.completed, flight.message)
+                        self.assertFalse(flight.crashed)
+
     def test_hard_landings_cause_specific_damage_instead_of_ending_the_flight(self):
         for attribute, value, kinds in (
                 ("vz", -4, ["tyres"]), ("vz", -6, ["gear", "tyres"]), ("bank", 30, ["wing"]),
@@ -134,10 +151,62 @@ class FlightTests(unittest.TestCase):
         flight.vz = -4
         flight.update(0.02)
         self.assertFalse(flight.completed)
+        airborne_at_touchdown = flight.summary()["airborne_time"]
+        self.assertGreater(airborne_at_touchdown, 0)
         for _ in range(60 * 30):
             flight.update(1 / 30, brake=True)
         self.assertTrue(flight.completed)
+        self.assertFalse(flight.disabled)
+        self.assertAlmostEqual(flight.summary()["airborne_time"], airborne_at_touchdown)
         self.assertIn("Tyres burst", flight.message)
+
+    def test_airborne_time_excludes_ground_roll_and_counts_multiple_flights(self):
+        flight = Flight(wind_speed=0)
+        for _ in range(4):
+            flight.update(0.25)
+        self.assertEqual(flight.summary()["airborne_time"], 0)
+        flight.on_ground, flight.z, flight.vx = False, 1000, 30
+        for _ in range(4):
+            flight.update(0.25)
+        airborne = flight.summary()["airborne_time"]
+        self.assertAlmostEqual(airborne, 1)
+        flight.on_ground, flight.z, flight.vx, flight.vy, flight.vz = True, 0, 0, 0, 0
+        for _ in range(4):
+            flight.update(0.25)
+        self.assertAlmostEqual(flight.summary()["airborne_time"], airborne)
+        flight.on_ground, flight.z, flight.vx = False, 1000, 30
+        for _ in range(4):
+            flight.update(0.25)
+        self.assertAlmostEqual(flight.summary()["airborne_time"], 2)
+
+    def test_disabled_off_runway_aircraft_is_reported_after_it_stops(self):
+        flight = self.landing()
+        flight.x = flight.y = 1e6
+        flight.update(0.02)
+        self.assertTrue(flight.unflyable)
+        self.assertFalse(flight.disabled)
+        for _ in range(1800):
+            flight.update(1 / 30, brake=True)
+            if flight.disabled:
+                break
+        self.assertTrue(flight.disabled)
+        self.assertFalse(flight.crashed)
+        self.assertFalse(flight.completed)
+        self.assertIn("Aircraft disabled", flight.message)
+        before = flight.time
+        flight.update(0.1)
+        self.assertGreater(flight.time, before)
+
+    def test_unflyable_destination_arrival_completes_instead_of_being_disabled(self):
+        flight = self.landing()
+        flight.vz = -6
+        flight.update(0.02)
+        for _ in range(1800):
+            flight.update(1 / 30, brake=True)
+            if flight.completed:
+                break
+        self.assertTrue(flight.completed)
+        self.assertFalse(flight.disabled)
 
     def test_tail_strike_on_over_rotation(self):
         flight = Flight(wind_speed=0)
@@ -174,6 +243,19 @@ class FlightTests(unittest.TestCase):
         before = (flight.x, flight.y, flight.z)
         flight.update(0.2, elevator=1)
         self.assertEqual(before, (flight.x, flight.y, flight.z))
+
+    def test_completed_and_crashed_flights_keep_their_final_summary(self):
+        for outcome in ("completed", "crashed"):
+            with self.subTest(outcome=outcome):
+                flight = self.landing()
+                if outcome == "crashed":
+                    flight.vz = -9
+                flight.update(0.02)
+                self.assertTrue(getattr(flight, outcome))
+                summary = flight.summary()
+                flight.update(0.25, elevator=1, aileron=1, rudder=1, brake=True)
+                self.assertEqual(flight.summary(), summary)
+                self.assertEqual(summary["track"][-1], (flight.x, flight.y, flight.z, flight.time))
 
     def test_control_inertia_and_engine_spool_are_aircraft_dependent(self):
         responses = []

@@ -3,7 +3,7 @@
 import time
 import unittest
 import math
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 try:
     import tkinter as tk
@@ -101,6 +101,39 @@ class RendererTests(unittest.TestCase):
         for call in app.canvas.create_line.call_args_list:
             self.assertTrue(all(-1e-6 <= x <= 1100 + 1e-6 for x in call.args[::2]))
             self.assertTrue(all(-1e-6 <= y <= 760 + 1e-6 for y in call.args[1::2]))
+
+    def test_summary_is_shown_for_crashes_and_disabled_aircraft_and_can_be_hidden(self):
+        app = FlightSchool.__new__(FlightSchool)
+        app.canvas = Mock()
+        app.canvas.winfo_width.return_value = 1100
+        app.canvas.winfo_height.return_value = 760
+        app.external = app.paused = app.mouse_enabled = False
+        app.london_ground, app.london_solids = heathrow_scenery()
+        app.regional_ground, app.regional_solids = regional_scenery()
+        for cause in ("impact", "overspeed", "disabled"):
+            app.flight = f = Flight(wind_speed=0)
+            if cause == "impact":
+                f.vz = -10
+                f._touchdown()
+            elif cause == "overspeed":
+                f.vx = f.aircraft.max_speed * 2
+                f.update(0.02)
+            else:
+                f.x, f.y, f.z, f.vx, f.vz, f.on_ground = 1e6, 1e6, 0.01, 30, -1, False
+                f.update(0.02)
+                for _ in range(1800):
+                    f.update(1 / 30, brake=True)
+                    if f.disabled:
+                        break
+            self.assertEqual(f.crashed, cause != "disabled")
+            self.assertEqual(f.disabled, cause == "disabled")
+            app.summary, app.summary_visible = None, True
+            with patch("flight_school.draw_summary") as draw_summary:
+                app.draw()
+                draw_summary.assert_called_once_with(app.canvas, 1100, 760, f, f.summary())
+                app.summary_visible = False
+                app.draw()
+                draw_summary.assert_called_once()
 
 
 @unittest.skipIf(tk is None, "Tkinter is not installed")

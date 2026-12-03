@@ -168,7 +168,7 @@ class Flight:
         self.time = 0.0
         self.on_ground = True
         self.has_flown = False
-        self.crashed = self.completed = self.stalled = False
+        self.crashed = self.completed = self.stalled = self.disabled = False
         self.damage_kinds = []
         self.drag_damage = 0.0
         self.unflyable = False
@@ -176,7 +176,7 @@ class Flight:
         self.assess_at_rest = False
         self.track = [(self.x, self.y, 0.0, 0.0)]
         self._next_sample = 1.0
-        self.distance = self.air_distance = 0.0
+        self.distance = self.air_distance = self.airborne_time = 0.0
         self.stall_time = self.overspeed_time = self.max_bank = self.takeoff_offset = 0.0
         self.takeoff_stats = self.landing_stats = None
         self.message = "Ready: add throttle, build speed, then gently raise the nose."
@@ -368,6 +368,7 @@ class Flight:
                 self.completed = True
                 self.message = self._damage_message("Arrived, but the aircraft is damaged")
             elif self.unflyable:
+                self.disabled = True
                 self.message = self._damage_message(
                     "Aircraft disabled, it cannot take off again. Press R to try again")
             else:
@@ -377,6 +378,7 @@ class Flight:
         travelled = self.ground_speed * dt
         self.distance += travelled
         if was_airborne:
+            self.airborne_time += dt
             self.air_distance += travelled
             self.stall_time += dt * self.stalled
             self.overspeed_time += dt * (self.airspeed > self.aircraft.max_speed * 0.9)
@@ -516,9 +518,8 @@ def flight_summary(flight):
 
     scores = {"takeoff": _score(takeoff), "flight": _score(flying), "landing": _score(landing)}
     scores["overall"] = _score(sum(scores.values()) / 3)
-    liftoff = stats["time"] if stats else flight.time
     return {
-        "scores": scores, "time": flight.time, "airborne_time": max(0.0, flight.time - liftoff),
+        "scores": scores, "time": flight.time, "airborne_time": flight.airborne_time,
         "distance": flight.distance, "planned_distance": planned,
         "track": track, "planned": (start, end),
     }

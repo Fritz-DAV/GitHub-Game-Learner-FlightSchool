@@ -61,3 +61,29 @@ class SummaryTests(unittest.TestCase):
         self.assertTrue(all(isinstance(v, (int, float)) and v == v for v in canvas.coords))
         self.assertEqual(format_duration(125), "2 min 05 s")
         self.assertEqual(format_distance(25400), "25.4 km")
+
+    def test_crash_panel_keeps_the_summary_information(self):
+        f = Flight(wind_speed=0)
+        f.vz = -10
+        f._touchdown()
+        self.assertTrue(f.crashed)
+        canvas = RecordingCanvas()
+        draw_summary(canvas, 1100, 760, f, f.summary())
+        text = " ".join(canvas.texts)
+        for expected in ("Flight ended — crash", "Take-off", "Flight", "Landing", "Overall",
+                         "Total time", "Airborne", "Distance flown", "Planned route",
+                         "planned route", "Altitude"):
+            self.assertIn(expected, text)
+
+    def test_disabled_aircraft_summary_has_its_own_title(self):
+        f = Flight(wind_speed=0)
+        f.x, f.y, f.z, f.vx, f.vz, f.on_ground = 1e6, 1e6, 0.01, 30, -1, False
+        f.update(0.02)
+        for _ in range(1800):
+            f.update(1 / 30, brake=True)
+            if f.disabled:
+                break
+        self.assertTrue(f.disabled)
+        canvas = RecordingCanvas()
+        draw_summary(canvas, 1100, 760, f, f.summary())
+        self.assertIn("Flight ended — aircraft disabled", canvas.texts)

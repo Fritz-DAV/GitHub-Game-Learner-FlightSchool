@@ -1,4 +1,4 @@
-"""Post-landing summary panel drawn on a Tk canvas (or anything with its create_* methods)."""
+"""Post-flight summary panel drawn on a Tk canvas (or anything with its create_* methods)."""
 
 import math
 
@@ -21,7 +21,8 @@ def draw_summary(c, w, h, flight, summary):
     left, top, right, bottom = 70, 100, w - 70, h - 50
     c.create_rectangle(left, top, right, bottom, fill="#0c1a22", outline="#93bdc9", width=2)
     c.create_text(left + 20, top + 24, anchor="w", fill="#e6f4eb", font=("", 18, "bold"),
-                  text="Flight complete")
+                  text=("Flight ended — crash" if flight.crashed else
+                        "Flight ended — aircraft disabled" if flight.disabled else "Flight complete"))
     c.create_text(left + 20, top + 50, anchor="w", fill="#f2d89e",
                   text=f"{flight.aircraft.name}   |   {flight.departure.name} → "
                        f"{flight.destination.name}")
