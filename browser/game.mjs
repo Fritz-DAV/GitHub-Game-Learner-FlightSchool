@@ -18,6 +18,9 @@ const region = regionalScenery();
 const $ = (selector) => document.querySelector(selector);
 const scene = $("#scene");
 const context = scene.getContext("2d");
+const pilotFace = new Image();
+pilotFace.onerror = () => console.error("Could not load the pilot portrait.");
+pilotFace.src = "./pilot-face.png";
 const map = $("#map");
 const mapContext = map.getContext("2d");
 const setup = $("#setup");
@@ -362,6 +365,39 @@ function polygon(points, color, maxDepth = 50000) {
   context.fillStyle = shade(color);
   context.fill();
 }
+
+// Draw a cockpit detail in the plane of a clipped quadrilateral.
+function pilotDetail(points, window = false) {
+  const cameraPoints = points.map(cameraPoint);
+  if (cameraPoints.some((p) => p[2] < 1)) return;
+  const visible = clipped(cameraPoints);
+  if (visible.length < 3) return;
+  const [a, b, , d] = cameraPoints.map(project);
+  context.save();
+  trace(context, visible.map(project));
+  context.closePath();
+  context.clip();
+  context.transform(b[0] - a[0], b[1] - a[1], d[0] - a[0], d[1] - a[1], a[0], a[1]);
+  if (window) {
+    context.fillStyle = "#182a36";
+    context.fillRect(0, 0, 1, 1);
+    context.fillStyle = "#314b60";
+    context.fillRect(0.1, 0.62, 0.8, 0.38);
+    context.fillStyle = "#c5a173";
+    context.fillRect(0.18, 0.84, 0.22, 0.08);
+    context.fillRect(0.6, 0.84, 0.22, 0.08);
+  }
+  if (pilotFace.complete && pilotFace.naturalWidth) {
+    context.save();
+    context.beginPath();
+    context.arc(0.5, window ? 0.37 : 0.5, window ? 0.3 : 0.48, 0, Math.PI * 2);
+    context.clip();
+    context.drawImage(pilotFace, 8, 0, 66, 110, window ? 0.2 : 0, window ? 0.05 : 0,
+      window ? 0.6 : 1, window ? 0.65 : 1);
+    context.restore();
+  }
+  context.restore();
+}
 function groundLine(first, second, color, lineWidth = 1) {
   let a = cameraPoint(first);
   let b = cameraPoint(second);
@@ -465,7 +501,26 @@ function planeTransform(flight) {
 function drawPlane(flight) {
   const world = planeTransform(flight);
   return aircraftSurfaces(flight.aircraft, flight.gear, flight.time, flight.enginePower, flight.damageKinds)
-    .map(([points, color]) => [points.map(world), color]);
+    .map(([points, color, far, detail]) => [points.map(world), color, far, detail]);
+}
+
+function drawCockpitPilot(flight) {
+  const transform = planeTransform(flight);
+  const origin = transform([0, 0, 0]);
+  const world = (point) => transform(point).map((value, i) => value - origin[i] + camera.eye[i]);
+  const surfaces = [
+    [[[2.55, -0.75, -1.15], [2.55, 0.4, -1.15], [2.55, 0.4, 1.05], [2.55, -0.75, 1.05]], "#374552"],
+    [[[2.4, -0.65, -1], [2.4, 0.35, -1], [2.4, 0.25, 0.18], [2.4, -0.55, 0.18]], "#304a60"],
+    [[[2.35, -0.25, -0.35], [2.35, 1.05, -0.55], [2.35, 1.05, -0.72], [2.35, -0.25, -0.6]], "#49677b"],
+    [[[2.3, -0.5, 0.88], [2.3, 0.2, 0.88], [2.3, 0.2, 0.13], [2.3, -0.5, 0.13]], "#c5a173", "face"],
+    [[[2.3, 0.9, -0.52], [2.3, 1.18, -0.52], [2.3, 1.18, -0.72], [2.3, 0.9, -0.72]], "#c5a173"],
+    [[[2.3, 1.12, -0.48], [2.3, 1.22, -0.48], [2.3, 1.22, -1], [2.3, 1.12, -1]], "#18242e"],
+  ];
+  for (const [points, color, detail] of surfaces) {
+    const transformed = points.map(world);
+    polygon(transformed, color);
+    if (detail === "face") pilotDetail(transformed);
+  }
 }
 
 function glow(point, color, radius, alpha = 1) {
@@ -652,10 +707,16 @@ function drawScene(flight) {
   solids.push(...cloudSurfaces(camera.eye, cloudDrift(flight)));
   const depth = ([points]) => points.reduce((sum, p) => sum + cameraPoint(p)[2], 0) / points.length;
   const ordered = solids.map((surface) => [surface, depth(surface)]).sort((a, b) => b[1] - a[1]);
-  for (const [[points, color, far]] of ordered) polygon(points, color, far ? 120000 : 60000);
+  for (const [[points, color, far, detail]] of ordered) {
+    polygon(points, color, far ? 120000 : 60000);
+    if (detail === "pilot-window") pilotDetail(points, true);
+  }
   if (state.environment.night && state.external) drawAircraftLights(flight);
   drawHaze();
-  if (!state.external) drawCockpit(flight);
+  if (!state.external) {
+    drawCockpitPilot(flight);
+    drawCockpit(flight);
+  }
   context.strokeStyle = "#fff3aa";
   context.lineWidth = 2;
   context.beginPath();

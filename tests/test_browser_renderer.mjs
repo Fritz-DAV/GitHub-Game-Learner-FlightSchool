@@ -42,6 +42,15 @@ test("airliners have a row of small cabin windows, cockpit glazing and realistic
   }
 });
 
+test("every aircraft has one pilot window", () => {
+  for (const aircraft of AIRCRAFT) {
+    const windows = aircraftSurfaces(aircraft, 0).filter((surface) => surface[3] === "pilot-window");
+    assert.equal(windows.length, 1, aircraft.name);
+    assert.equal(windows[0][0].length, 4);
+    assert.ok(windows[0][0].every(([x]) => x >= -1e-9), `${aircraft.name}: pilot sits on the right`);
+  }
+});
+
 test("damaged landing gear and tyres change the aircraft model", () => {
   for (const aircraft of AIRCRAFT) {
     const healthy = aircraftSurfaces(aircraft, 1);
@@ -61,6 +70,7 @@ test("browser UI renders every aircraft and route in both views without off-scre
   let polygons = 0;
   let path = [];
   let rectangles = [];
+  let portraits = 0;
   const texts = [];
   const context = {
     setTransform() {},
@@ -81,6 +91,11 @@ test("browser UI renders every aircraft and route in both views without off-scre
     stroke() {},
     fillText(text) { texts.push(text); },
     arc() {},
+    save() {},
+    restore() {},
+    clip() {},
+    transform() {},
+    drawImage() { portraits += 1; },
     setLineDash() {},
     createLinearGradient() { return { addColorStop() {} }; },
   };
@@ -109,7 +124,7 @@ test("browser UI renders every aircraft and route in both views without off-scre
   };
   const windowEvents = {};
   let frame;
-  const originals = new Map(["document", "window", "Option", "requestAnimationFrame"]
+  const originals = new Map(["document", "window", "Option", "Image", "requestAnimationFrame"]
     .map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   try {
     const documentEvents = {};
@@ -125,6 +140,10 @@ test("browser UI renders every aircraft and route in both views without off-scre
     };
     globalThis.Option = class {
       constructor(text, value) { this.text = text; this.value = value; }
+    };
+    globalThis.Image = class {
+      complete = true;
+      naturalWidth = 83;
     };
     globalThis.requestAnimationFrame = (callback) => { frame = callback; };
     await import("../browser/game.mjs");
@@ -182,6 +201,27 @@ test("browser UI renders every aircraft and route in both views without off-scre
     };
     const pointer = (name, x, y) => get("#scene").events[name]({ clientX: x, clientY: y, pointerId: 1 });
     const speedText = () => get("#airspeed").textContent;
+    for (const aircraft of AIRCRAFT) {
+      startFlight(aircraft);
+      pointer("pointerdown", 500, 300);
+      pointer("pointermove", 180, 300);
+      pointer("pointerup", 180, 300);
+      portraits = 0;
+      frame(performance.now());
+      assert.ok(portraits > 0, `${aircraft.name}: cockpit pilot visible when looking right`);
+      key("2");
+      let seen = false;
+      for (const drag of [-720, -360, 0, 360, 720]) {
+        key("c");
+        pointer("pointerdown", 500, 300);
+        pointer("pointermove", 500 + drag, 300);
+        pointer("pointerup", 500 + drag, 300);
+        portraits = 0;
+        frame(performance.now());
+        seen ||= portraits > 0;
+      }
+      assert.ok(seen, `${aircraft.name}: pilot visible through an external window`);
+    }
     // Night and fog render in both views; clear day draws no haze or lights.
     for (const [visibility, time] of [["foggy", "night"], ["clear", "night"], ["clear", "day"]]) {
       get("#visibility").value = visibility;

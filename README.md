@@ -36,6 +36,9 @@ a drooped nose), correctly sized engine nacelles, winglets and retractable gear.
 needles, a joystick following pitch/bank inputs, throttle levers, buttons and
 status lamps. Twin jet levers move together with commanded throttle; the power
 readout follows actual engine spool, which deliberately lags the levers.
+In the browser edition, a pilot sits beside you in every aircraft. Drag to look
+right in cockpit view, or orbit the aircraft in external view to spot the pilot
+through a cockpit window.
 
 ## What changed, why, and what it means
 

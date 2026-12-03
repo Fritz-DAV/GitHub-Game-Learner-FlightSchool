@@ -98,7 +98,7 @@ function windowBand(a0, a1, b0, b1, y0, y1, color, cabin, doors) {
 
 // Revolved airliner hull. `glass` is [[sectors, yLow, yHigh], ...]; `cabin` is
 // [frontY, backY, pitch, windowLength]; `doors` is [[yLow, yHigh], ...].
-function fuselage(profile, { glass = [], cabin = null, doors = [], caps = [true, true] } = {}) {
+function fuselage(profile, { glass = [], cabin = null, doors = [], caps = [true, true], pilotWindow = null } = {}) {
   const rows = refine(profile, glass.flatMap(([, low, high]) => [low, high]));
   const rings = rows.map(ringPoints);
   const n = RING.length;
@@ -116,7 +116,10 @@ function fuselage(profile, { glass = [], cabin = null, doors = [], caps = [true,
       if (WINDOW_SECTORS.includes(i) && (cabin || doors.length)) {
         surfaces.push(...windowBand(a[i], a[j], b[i], b[j], y0, y1, color, cabin, doors));
       } else {
-        surfaces.push([[a[i], a[j], b[j], b[i]], color]);
+        const pilot = pilotWindow && i === pilotWindow[0]
+          && Math.abs(y0 - pilotWindow[1]) < 1e-6 && Math.abs(y1 - pilotWindow[2]) < 1e-6;
+        const points = [a[i], a[j], b[j], b[i]];
+        surfaces.push(pilot ? [points, color, false, "pilot-window"] : [points, color]);
       }
     }
   }
@@ -159,6 +162,7 @@ function concordeHull() {
   const surfaces = fuselage(profile, {
     glass: [[[1, 6], 22.4, NOSE_HINGE[0]], [[3, 4], 23.9, NOSE_HINGE[0]]],
     cabin: [20.5, -20.5, 0.86, 0.22], doors: [[18.4, 19.5], [-23.2, -22.1]], caps: [true, false],
+    pilotWindow: [3, 23.9, NOSE_HINGE[0]],
   });
   const leading = [[1.2, 12], [2.6, 5], [4.6, -3], [7.6, -10], [10.5, -14.5], [CONCORDE_SPAN / 2, -17]];
   const trailing = leading.map(([x]) => [x, -30.5 + (x - 1.2) * 7.5 / (CONCORDE_SPAN / 2 - 1.2)]);
@@ -208,6 +212,7 @@ const AIRLINERS = {
       [-11.5, 1.8, 0.1], [-9, 1.88, 0], [11, 1.88, 0], [13.2, 1.84, -0.02], [15.2, 1.7, -0.1],
       [17, 1.45, -0.22], [18.3, 1.05, -0.35], [19.2, 0.62, -0.45], [19.75, 0.28, -0.5]],
     glass: [[[3, 4], 17, 18.2], [[2, 5], 16.2, 17], [[1, 6], 15.4, 16.2]],
+    pilotWindow: [3, 17, 18.2],
     cabin: [13.2, -11.6, 0.52, 0.3], doors: [[13.5, 14.5], [-12.7, -11.7]],
     wing: [[1.7, 3.6, -2.5], [5.5, 2, -3], [17.15, -3.6, -5.1]], wingZ: -1.25, slope: 0.104,
     winglet: [0.75, 2.4, -5.1, -6],
@@ -223,6 +228,7 @@ const AIRLINERS = {
       [14.8, 1.8, -0.12], [16.4, 1.55, -0.26], [17.6, 1.15, -0.4], [18.3, 0.78, -0.5],
       [18.785, 0.4, -0.56]],
     glass: [[[3, 4], 16.4, 17.7], [[2, 5], 15.7, 16.4], [[1, 6], 15, 15.7]],
+    pilotWindow: [3, 16.4, 17.6],
     cabin: [12.6, -10.8, 0.52, 0.32], doors: [[13, 14], [-12, -11]],
     wing: [[1.7, 3.3, -2.4], [5.6, 1.7, -2.9], [17.35, -3.5, -5]], wingZ: -1.35, slope: 0.092,
     winglet: [0.55, 2.4, -4.9, -5.9],
@@ -236,7 +242,8 @@ const AIRLINERS = {
 const airlinerSpec = (aircraft) => AIRLINERS[aircraft === AIRCRAFT[1] ? "boeing" : "airbus"];
 
 function airlinerHull(spec) {
-  const surfaces = fuselage(spec.profile, { glass: spec.glass, cabin: spec.cabin, doors: spec.doors });
+  const surfaces = fuselage(spec.profile, { glass: spec.glass, cabin: spec.cabin, doors: spec.doors,
+    pilotWindow: spec.pilotWindow });
   const [engineX, engineZ, engineR, flat, inlet] = spec.engine;
   const tip = spec.wing[spec.wing.length - 1];
   const [dx, dz, topLeading, topTrailing] = spec.winglet;
@@ -287,8 +294,13 @@ function cessnaHull() {
     for (let i = 0; i < 3; i += 1) {
       const along = 0.9 - i * 0.6;
       const x = side * radius * 0.94;
-      surfaces.push([[[x, along, 0.2], [x, along + 0.3, 0.2],
-        [x, along + 0.3, 0.55], [x, along, 0.55]], "#284e64"]);
+      if (side === 1 && i === 1) {
+        surfaces.push([[[x, along, 0.55], [x, along + 0.3, 0.55],
+          [x, along + 0.3, 0.2], [x, along, 0.2]], "#284e64", false, "pilot-window"]);
+      } else {
+        surfaces.push([[[x, along, 0.2], [x, along + 0.3, 0.2],
+          [x, along + 0.3, 0.55], [x, along, 0.55]], "#284e64"]);
+      }
     }
     surfaces.push([[[side * radius * 0.85, length * 0.32, radius * 0.48],
       [side * radius * 0.4, length * 0.4, radius * 0.52],
